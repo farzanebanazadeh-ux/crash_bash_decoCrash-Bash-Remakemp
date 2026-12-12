@@ -10,6 +10,7 @@
 #include "bash/hero.h"
 #include "bash/shell.h"
 #include "bash/cheatmenu.h"
+#include "bash/menumouse.h"
 
 extern void **LangLevelNames[];
 
@@ -256,8 +257,11 @@ void CheatMenuDraw(s32 top) {
     }
     DrawSysText(-0x8000, (s16)(0xA + top), (u8 *)title, TEXT_ON, TEXT_OFF, 0);
     FontPage = Page == PAGE_TOP ? 0 : 1;
+    menu_mouse_list(PausePad,Cursor,0);
     for (i = 0; i < VISIBLE_ROWS && FirstRow + i < count; i++) {
-        draw_row(FirstRow + i, (Page == PAGE_TOP ? TOP_ROW_Y + i * TOP_ROW_STEP : ROW_Y + i * ROW_STEP) + top, FirstRow + i == Cursor);
+        s32 y=(Page == PAGE_TOP ? TOP_ROW_Y + i * TOP_ROW_STEP : ROW_Y + i * ROW_STEP) + top;
+        draw_row(FirstRow + i,y, FirstRow + i == Cursor);
+        menu_mouse_row(FirstRow+i,70,y-3,570,y+(Page==PAGE_TOP?34:20),0);
     }
     FontPage = 1;
     DrawSysText(-0x8000, (s16)(0xE8 + top), (u8 *)help, TEXT_ON, TEXT_OFF, 0);

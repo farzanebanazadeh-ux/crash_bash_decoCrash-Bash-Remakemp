@@ -1267,6 +1267,7 @@ int host_pad_sticks(int port, unsigned char sticks[4]) {
     SDL_Gamepad *c = port < MAX_PADS ? Slots[port].pad : NULL;
     int deadzone = settings()->stick_deadzone;
 
+    if(port==0 && touch_sticks(sticks))return 1;
     if (c == NULL) {
         return 0;
     }

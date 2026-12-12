@@ -12,6 +12,8 @@ cd "$(dirname "$0")/../.."
 OUT=build/port/android
 VERSION=$(sed -n 's/^project(crash_bash_pc VERSION \([0-9.]*\) .*/\1/p' port/CMakeLists.txt)
 CODE=$(echo "$VERSION" | awk -F. '{ print $1 * 10000 + $2 * 100 + $3 }')
+CODE=$((CODE+2))
+VERSION="$VERSION-mobile.3"
 TARGET_SDK=$(basename "$(dirname "$ANDROID_PLATFORM_JAR")" | sed 's/^android-//')
 
 rm -rf $OUT/apk $OUT/classes

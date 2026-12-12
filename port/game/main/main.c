@@ -1,4 +1,6 @@
 #include "../../platform/settings.h"
+#include "../../platform/net.h"
+#include "../../platform/touch.h"
 #include "../../platform/savestate.h"
 #include "common.h"
 #include "bash/main.h"
@@ -263,6 +265,8 @@ void game_log_state(void) {
 void touch_set_mode(int mode);
 void shell_update(void) {
     touch_set_mode(GameMode);
+    {int enabled=settings()->cheat_menu;unsigned flags=(unsigned)GAME->cheats&0x3ff7u;
+     if(touch_cheats_poll(net_on(),&enabled,&flags)){settings()->cheat_menu=enabled;GAME->cheats=(GAME->cheats&~0x3ff7u)|flags;settings_save();}}
     GAME->cheats = settings()->cheat_menu ? GAME->cheats | 0x80010000 : 0x80000000;
     log_level();
     test_run_update();

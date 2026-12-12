@@ -16,6 +16,8 @@ int touch_claims(float x,float y);
 void touch_other_input(void);
 /* pad 1's buttons that fingers hold (PAD_ bits). */
 int touch_buttons(void);
+int touch_sticks(unsigned char out[4]);
+int touch_cheats_poll(int online,int *enabled,unsigned *flags);
 
 /* The shapes, as triangles in the window's pixels, w x h: first the buttons themselves, drawn at alpha[0], then their marks at alpha[1]
  * (TOUCH_BODY_ALPHA and TOUCH_MARK_ALPHA, less once nothing's touched them for a while). Returns how many corners there are in all,
