@@ -16,7 +16,7 @@ public class CrashBashActivity extends SDLActivity {
         TextView edit=new TextView(this); edit.setText("HUD");edit.setTextSize(12);edit.setTextColor(Color.WHITE);
         edit.setGravity(Gravity.CENTER);edit.setBackgroundColor(0xB0223344);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(54),dp(28),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        lp.topMargin=dp(4);addContentView(edit,lp);edit.setOnClickListener(v->openEditor());
+        lp.topMargin=dp(4);addContentView(edit,lp);edit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){openEditor();}});
     }
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     static final String[] MODES={"Global default","Jungle Bash","Space Bash","Snow Bash","Drain Bash","Papu Pummel","Swamp Fox","Desert Fox","Jungle Fox","Metal Fox","Big Bad Fox","Pogo Painter","Pogo-A-Gogo","El Pogo Loco","Pogo Padlock","Crashball","Beach Ball","N.Ballism","Sky Balls","Tilt Panic","Polar Panic","Melt Panic","Manic Panic","Bearminator","Dot Dash","Toxic Dash","Splash Dash","Dante's Dash","Ring Ding","Dragon Drop","Mallet Mash","Keg Kaboom","Oxide Ride"};
@@ -49,7 +49,8 @@ public class CrashBashActivity extends SDLActivity {
     P current(){if(profiles[profile]==null){P d=defaultsFor(profile);if(profile!=0&&profiles[0]!=null){P g=copy(profiles[0]);for(int i=0;i<11;i++)if(g.b[i].icon==0&&g.b[i].bit==d.b[i].bit)g.b[i].icon=d.b[i].icon;d=g;}profiles[profile]=d;}return profiles[profile];}
     SeekBar radius,alpha;Spinner mapping,icon,style,selector;CheckBox visible;TextView colour;Preview preview;
     Spinner spin(String[] names){Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names);s.setAdapter(a);return s;}
-    void listen(Spinner s,java.util.function.IntConsumer f){s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(!syncing){f.accept(pos);preview.invalidate();}}});}
+    interface Choice {void accept(int i);}
+    void listen(Spinner s,Choice f){s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(!syncing){f.accept(pos);preview.invalidate();}}});}
     void sync(){syncing=true;B b=current().b[selected];selector.setSelection(selected);radius.setProgress(Math.round(b.r*1000)-25);alpha.setProgress(Math.round(current().alpha*100)-15);style.setSelection(b.shape);icon.setSelection(b.icon);int m=0;for(int i=0;i<BITS.length;i++)if(BITS[i]==b.bit)m=i;mapping.setSelection(m);mapping.setEnabled(selected!=0);visible.setChecked(b.on!=0);colour.setBackgroundColor(0xff000000|b.rgb);syncing=false;preview.invalidate();}
     void addLabel(LinearLayout l,String text){TextView v=new TextView(this);v.setText(text);l.addView(v);}
     void openEditor(){
@@ -69,12 +70,12 @@ public class CrashBashActivity extends SDLActivity {
         colour=new TextView(this);colour.setText("  Tap to change color  ");colour.setGravity(Gravity.CENTER);colour.setTextColor(Color.BLACK);settings.addView(colour,new LinearLayout.LayoutParams(-1,dp(38)));
         visible=new CheckBox(this);visible.setText("Visible / active");settings.addView(visible);
         LinearLayout foot=new LinearLayout(this);Button save=new Button(this);save.setText("Save & apply");Button cancel=new Button(this);cancel.setText("Cancel");foot.addView(save);foot.addView(cancel);root.addView(foot);
-        modes.setSelection(0);listen(modes,i->{profile=i;sync();});listen(selector,i->{selected=i;sync();});listen(style,i->current().b[selected].shape=i);listen(mapping,i->{if(selected!=0&&i!=0)current().b[selected].bit=BITS[i];});listen(icon,i->current().b[selected].icon=i);
+        modes.setSelection(0);listen(modes,new Choice(){public void accept(int i){profile=i;sync();}});listen(selector,new Choice(){public void accept(int i){selected=i;sync();}});listen(style,new Choice(){public void accept(int i){current().b[selected].shape=i;}});listen(mapping,new Choice(){public void accept(int i){if(selected!=0&&i!=0)current().b[selected].bit=BITS[i];}});listen(icon,new Choice(){public void accept(int i){current().b[selected].icon=i;}});
         radius.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&!syncing){current().b[selected].r=(p+25)/1000f;preview.invalidate();}}});
         alpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&!syncing){current().alpha=(p+15)/100f;preview.invalidate();}}});
-        colour.setOnClickListener(v->{B b=current().b[selected];int n=0;for(int i=0;i<COLORS.length;i++)if(COLORS[i]==b.rgb)n=i;b.rgb=COLORS[(n+1)%COLORS.length];sync();});
-        visible.setOnCheckedChangeListener((v,on)->{if(!syncing){current().b[selected].on=on?1:0;preview.invalidate();}});
-        reset.setOnClickListener(v->{profiles[profile]=defaults();sync();});cancel.setOnClickListener(v->d.dismiss());save.setOnClickListener(v->{try{writeProfiles();d.dismiss();Toast.makeText(this,"HUD profile saved",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}});
+        colour.setOnClickListener(new View.OnClickListener(){public void onClick(View v){B b=current().b[selected];int n=0;for(int i=0;i<COLORS.length;i++)if(COLORS[i]==b.rgb)n=i;b.rgb=COLORS[(n+1)%COLORS.length];sync();}});
+        visible.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton v,boolean on){if(!syncing){current().b[selected].on=on?1:0;preview.invalidate();}}});
+        reset.setOnClickListener(new View.OnClickListener(){public void onClick(View v){profiles[profile]=defaults();sync();}});cancel.setOnClickListener(new View.OnClickListener(){public void onClick(View v){d.dismiss();}});save.setOnClickListener(new View.OnClickListener(){public void onClick(View v){try{writeProfiles();d.dismiss();Toast.makeText(CrashBashActivity.this,"HUD profile saved",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(CrashBashActivity.this,e.toString(),Toast.LENGTH_LONG).show();}}});
         d.setContentView(root);d.show();if(d.getWindow()!=null){d.getWindow().setLayout(-1,-1);d.getWindow().getDecorView().setSystemUiVisibility(5894);}sync();
     }
     class Preview extends View {
