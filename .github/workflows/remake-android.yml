@@ -1,0 +1,22 @@
+name: Remake Android test
+on:
+  push:
+    branches: [remake-dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Android using upstream toolchain
+        run: bash tools/da sh port/android/build.sh
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bash-remake-test-apk
+          path: build/port/android/crashbash.apk
+          if-no-files-found: error
+          retention-days: 7
