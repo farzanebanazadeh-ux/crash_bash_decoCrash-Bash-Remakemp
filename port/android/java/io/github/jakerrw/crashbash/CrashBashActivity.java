@@ -22,30 +22,40 @@ public class CrashBashActivity extends SDLActivity {
     static final String[] MODES={"Global default","Jungle Bash","Space Bash","Snow Bash","Drain Bash","Papu Pummel","Swamp Fox","Desert Fox","Jungle Fox","Metal Fox","Big Bad Fox","Pogo Painter","Pogo-A-Gogo","El Pogo Loco","Pogo Padlock","Crashball","Beach Ball","N.Ballism","Sky Balls","Tilt Panic","Polar Panic","Melt Panic","Manic Panic","Bearminator","Dot Dash","Toxic Dash","Splash Dash","Dante's Dash","Ring Ding","Dragon Drop","Mallet Mash","Keg Kaboom","Oxide Ride"};
     static final int[] BITS={0,0x1000,0x2000,0x4000,0x8000,0x400,0x100,0x800,0x200,1,8};
     static final String[] BUTTONS={"D-pad","Triangle","Circle","Cross","Square","L1","L2","R1","R2","Select","Start"};
-    static final String[] ICONS={"Original button","Jump","Punch","Fire / aim","Pick up / throw","Boost","Brake","Pause"};
-    static final String[] SHORT={"","↑","FIST","⊕","BOX","»","■","Ⅱ"};
+    static final String[] ICONS={"Original button","Jump","Attack","Fire / aim","Pick up / throw","Boost / charge","Brake","Pause","Bomb / mine","Shield","Turret left","Turret right","Kick","Attract","Accelerate","Mallet","Gunpowder","Shockwave"};
+    static final String[] SHORT={"","↑","FIST","⊕","BOX","»","■","Ⅱ","BOMB","SHIELD","↶","↷","KICK","MAG","GAS","HAM","•••","◎"};
     static final String[] STYLES={"Filled circle","Square","Outline"};
     static final int[] COLORS={0x93e2ff,0x5dff9c,0xff80a0,0xffd35d,0xbc9bff,0xffffff};
     static class B {float x,y,r;int rgb,shape,bit,icon,on=1;}
     static class P {B[] b=new B[11];float alpha=.82f;P(){for(int i=0;i<11;i++)b[i]=new B();}}
     P[] profiles=new P[33];int profile=0,selected=3;boolean syncing;
-    P defaults(){P p=new P();float[] x={.12f,.85f,.91f,.85f,.79f,.07f,.07f,.93f,.93f,.42f,.58f};
+    P defaults(){return defaultsFor(profile);}
+    P defaultsFor(int pr){P p=new P();float[] x={.12f,.85f,.91f,.85f,.79f,.07f,.07f,.93f,.93f,.42f,.58f};
         float[] y={.73f,.61f,.73f,.85f,.73f,.13f,.24f,.13f,.24f,.93f,.93f};
-        for(int i=0;i<11;i++){B b=p.b[i];b.x=x[i];b.y=y[i];b.r=i==0?.14f:i<5?.064f:.041f;b.rgb=COLORS[0];b.bit=BITS[i];b.icon=i==10?7:0;}return p;}
+        for(int i=0;i<11;i++){B b=p.b[i];b.x=x[i];b.y=y[i];b.r=i==0?.14f:i<5?.064f:.041f;b.rgb=COLORS[0];b.bit=BITS[i];b.icon=i==10?7:0;}
+        int m=pr-1;
+        if(m>=0&&m<=4){p.b[2].icon=4;p.b[3].icon=1;p.b[4].icon=2;}
+        else if(m>=5&&m<=9){p.b[2].icon=8;p.b[4].icon=3;p.b[5].icon=10;p.b[7].icon=11;if(m==5){p.b[3].icon=9;p.b[7].icon=5;}}
+        else if(m>=10&&m<=13)p.b[4].icon=3;
+        else if(m>=14&&m<=17){p.b[4].icon=12;p.b[5].icon=5;p.b[7].icon=5;if(m==15)p.b[3].icon=13;}
+        else if(m>=18&&m<=21){p.b[4].icon=5;if(m==21)p.b[2].icon=8;}
+        else if(m>=23&&m<=26){p.b[4].icon=5;p.b[2].icon=3;p.b[7].icon=14;p.b[7].r=.065f;p.b[7].x=.90f;p.b[7].y=.43f;if(m==25)p.b[3].icon=1;}
+        else if(m==27){p.b[4].icon=2;p.b[3].icon=1;}else if(m==28)p.b[4].icon=5;else if(m==29)p.b[4].icon=15;else if(m==30){p.b[4].icon=16;p.b[2].icon=17;}
+        return p;}
     P copy(P src){P p=new P();p.alpha=src.alpha;for(int i=0;i<11;i++){B a=src.b[i],b=p.b[i];b.x=a.x;b.y=a.y;b.r=a.r;b.rgb=a.rgb;b.shape=a.shape;b.bit=a.bit;b.icon=a.icon;b.on=a.on;}return p;}
     File profileFile(){return new File(getFilesDir(),"mobile-controls.txt");}
-    void readProfiles(){profiles=new P[33];try(BufferedReader br=new BufferedReader(new FileReader(profileFile()))){String s;while((s=br.readLine())!=null){String[] a=s.split(" ");int p=Integer.parseInt(a[1]);if(p<0||p>=33)continue;if(a[0].equals("p")){profiles[p]=defaults();profiles[p].alpha=Float.parseFloat(a[2]);}else if(a[0].equals("b")&&profiles[p]!=null){B b=profiles[p].b[Integer.parseInt(a[2])];b.x=Float.parseFloat(a[3]);b.y=Float.parseFloat(a[4]);b.r=Float.parseFloat(a[5]);b.rgb=Integer.parseInt(a[6],16);b.shape=Integer.parseInt(a[7]);b.bit=Integer.parseInt(a[8]);b.icon=Integer.parseInt(a[9]);b.on=Integer.parseInt(a[10]);}}}catch(Exception ignored){}}
+    void readProfiles(){profiles=new P[33];try(BufferedReader br=new BufferedReader(new FileReader(profileFile()))){String s;while((s=br.readLine())!=null){String[] a=s.split(" ");int p=Integer.parseInt(a[1]);if(p<0||p>=33)continue;if(a[0].equals("p")){profiles[p]=defaultsFor(p);profiles[p].alpha=Float.parseFloat(a[2]);}else if(a[0].equals("b")&&profiles[p]!=null){B b=profiles[p].b[Integer.parseInt(a[2])];b.x=Float.parseFloat(a[3]);b.y=Float.parseFloat(a[4]);b.r=Float.parseFloat(a[5]);b.rgb=Integer.parseInt(a[6],16);b.shape=Integer.parseInt(a[7]);b.bit=Integer.parseInt(a[8]);b.icon=Integer.parseInt(a[9]);b.on=Integer.parseInt(a[10]);}}}catch(Exception ignored){}}
     void writeProfiles() throws IOException {File tmp=new File(getFilesDir(),"mobile-controls.tmp");try(PrintWriter w=new PrintWriter(new FileWriter(tmp))){for(int i=0;i<33;i++){P p=profiles[i];if(p==null)continue;w.printf(Locale.US,"p %d %.3f%n",i,p.alpha);for(int j=0;j<11;j++){B b=p.b[j];w.printf(Locale.US,"b %d %d %.5f %.5f %.5f %06x %d %d %d %d%n",i,j,b.x,b.y,b.r,b.rgb,b.shape,b.bit,b.icon,b.on);} }if(w.checkError())throw new IOException("write failed");}if(!tmp.renameTo(profileFile()))throw new IOException("rename failed");}
-    P current(){if(profiles[profile]==null)profiles[profile]=profile==0?defaults():copy(profiles[0]==null?defaults():profiles[0]);return profiles[profile];}
+    P current(){if(profiles[profile]==null){P d=defaultsFor(profile);if(profile!=0&&profiles[0]!=null){P g=copy(profiles[0]);for(int i=0;i<11;i++)if(g.b[i].icon==0&&g.b[i].bit==d.b[i].bit)g.b[i].icon=d.b[i].icon;d=g;}profiles[profile]=d;}return profiles[profile];}
     SeekBar radius,alpha;Spinner mapping,icon,style,selector;CheckBox visible;TextView colour;Preview preview;
     Spinner spin(String[] names){Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names);s.setAdapter(a);return s;}
     void listen(Spinner s,java.util.function.IntConsumer f){s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(!syncing){f.accept(pos);preview.invalidate();}}});}
     void sync(){syncing=true;B b=current().b[selected];selector.setSelection(selected);radius.setProgress(Math.round(b.r*1000)-25);alpha.setProgress(Math.round(current().alpha*100)-15);style.setSelection(b.shape);icon.setSelection(b.icon);int m=0;for(int i=0;i<BITS.length;i++)if(BITS[i]==b.bit)m=i;mapping.setSelection(m);mapping.setEnabled(selected!=0);visible.setChecked(b.on!=0);colour.setBackgroundColor(0xff000000|b.rgb);syncing=false;preview.invalidate();}
     void addLabel(LinearLayout l,String text){TextView v=new TextView(this);v.setText(text);l.addView(v);}
     void openEditor(){
-        readProfiles();profile=0;selected=3;
+        profile=0;selected=3;readProfiles();
         Dialog d=new Dialog(this);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(8),dp(6),dp(8),dp(6));
-        TextView header=new TextView(this);header.setText("BASH MOBILE STUDIO 0.1  •  Drag buttons to move");header.setTextSize(16);root.addView(header);
+        TextView header=new TextView(this);header.setText("BASH MOBILE STUDIO 0.2  •  Drag buttons to move");header.setTextSize(16);root.addView(header);
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);Spinner modes=spin(MODES);row.addView(modes,new LinearLayout.LayoutParams(0,dp(44),1));
         Button reset=new Button(this);reset.setText("Reset profile");row.addView(reset);root.addView(row);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.HORIZONTAL);preview=new Preview();body.addView(preview,new LinearLayout.LayoutParams(0,-1,2));

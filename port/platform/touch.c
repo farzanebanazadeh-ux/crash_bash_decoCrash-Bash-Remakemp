@@ -20,6 +20,8 @@ typedef struct { MobileButton b[MOBILE_BUTTONS]; int valid; float alpha; } Mobil
 static MobileProfile Mobile[MOBILE_PROFILES];
 static int MobileMode=-1, MobileMenu;
 static Uint64 MobileRead;
+static MobileProfile MobileDefault[MOBILE_PROFILES];
+static int MobileDefaultsReady;
 void touch_set_mode(int mode) { MobileMode=mode; }
 void touch_set_menu(int on) { MobileMenu=on; }
 static void mobile_read(void) {
@@ -45,26 +47,60 @@ static void mobile_read(void) {
         } else if (sscanf(line,"b %d %d %f %f %f %x %d %d %d %d",&p,&i,&x,&y,&r,&rgb,&shape,&bit,&icon,&on)==10 &&
                    p>=0 && p<MOBILE_PROFILES && i>=0 && i<MOBILE_BUTTONS &&
                    x>=0 && x<=1 && y>=0 && y<=1 && r>=0.025f && r<=0.20f &&
-                   shape>=0 && shape<=2 && icon>=0 && icon<=7 && bit>=0 && bit<=0xffff) {
+                   shape>=0 && shape<=2 && icon>=0 && icon<=17 && bit>=0 && bit<=0xffff) {
             Mobile[p].b[i]=(MobileButton){x,y,r,rgb&0xffffff,shape,bit,icon,on!=0};
         }
     }
     fclose(f);
 #endif
 }
+/* The action icon is independent of the binding: players can change both.
+ * Defaults retain every original button; no move is disabled on any challenge.
+ * Mode numbers are the LevelNames[] order in game/main/main.c. */
+static void mobile_defaults(void) {
+    static const float X[]={.12f,.85f,.91f,.85f,.79f,.07f,.07f,.93f,.93f,.42f,.58f};
+    static const float Y[]={.73f,.61f,.73f,.85f,.73f,.13f,.24f,.13f,.24f,.93f,.93f};
+    static const int Bits[]={0,PAD_TRIANGLE,PAD_CIRCLE,PAD_CROSS,PAD_SQUARE,PAD_L1,PAD_L2,PAD_R1,PAD_R2,PAD_SELECT,PAD_START};
+    int i,m;
+    if(MobileDefaultsReady) return;
+    MobileDefaultsReady=1;
+    for(m=0;m<MOBILE_PROFILES;m++) {
+        MobileProfile *p=&MobileDefault[m]; int mode=m-1;
+        p->alpha=.82f;p->valid=1;
+        for(i=0;i<MOBILE_BUTTONS;i++) {
+            MobileButton *q=&p->b[i];
+            *q=(MobileButton){X[i],Y[i],i==0?.14f:i<5?.064f:.041f,0x93e2ff,0,Bits[i],0,1};
+            if(i==10)q->icon=7;
+        }
+        if(mode>=0 && mode<=4){p->b[2].icon=4;p->b[3].icon=1;p->b[4].icon=2;}
+        else if(mode>=5 && mode<=9){p->b[2].icon=8;p->b[4].icon=3;p->b[5].icon=10;p->b[7].icon=11;if(mode==5){p->b[3].icon=9;p->b[7].icon=5;}}
+        else if(mode>=10 && mode<=13)p->b[4].icon=3;
+        else if(mode>=14 && mode<=17){p->b[4].icon=12;p->b[5].icon=5;p->b[7].icon=5;if(mode==15)p->b[3].icon=13;}
+        else if(mode>=18 && mode<=21){p->b[4].icon=5;if(mode==21)p->b[2].icon=8;}
+        else if(mode>=23 && mode<=26){p->b[4].icon=5;p->b[2].icon=3;p->b[7].icon=14;p->b[7].r=.065f;p->b[7].x=.90f;p->b[7].y=.43f;if(mode==25)p->b[3].icon=1;}
+        else if(mode==27){p->b[4].icon=2;p->b[3].icon=1;}
+        else if(mode==28)p->b[4].icon=5;
+        else if(mode==29)p->b[4].icon=15;
+        else if(mode==30){p->b[4].icon=16;p->b[2].icon=17;}
+    }
+}
 static const MobileProfile *mobile_profile(int w,int h) {
     mobile_read();
     /* Keep stock menu controls and portrait controls as a safe fallback. */
-    if (MobileMenu || settings()->launcher || w<h) return NULL;
-    if (MobileMode>=0 && MobileMode<32 && Mobile[MobileMode+1].valid) return &Mobile[MobileMode+1];
-    return Mobile[0].valid ? &Mobile[0] : NULL;
+    if (MobileMenu || settings()->launcher || w<h || MobileMode<0 || MobileMode>=32) return NULL;
+    if (Mobile[MobileMode+1].valid) return &Mobile[MobileMode+1];
+    mobile_defaults();
+    if(Mobile[0].valid) { static MobileProfile merged; int i; merged=Mobile[0]; for(i=0;i<MOBILE_BUTTONS;i++) if(merged.b[i].icon==0 && merged.b[i].bit==MobileDefault[MobileMode+1].b[i].bit) merged.b[i].icon=MobileDefault[MobileMode+1].b[i].icon; return &merged; }
+    return &MobileDefault[MobileMode+1];
 }
 static int mobile_hit(const MobileProfile *p,int w,int h,float x,float y) {
     int i, best=-1;
     float dmin=2, u=(float)SDL_min(w,h);
     for(i=0;i<MOBILE_BUTTONS;i++) {
         const MobileButton *b=&p->b[i];
-        float dx=(x-b->x*w)/(b->r*u),dy=(y-b->y*h)/(b->r*u),d=dx*dx+dy*dy;
+        float dx,dy,d;
+        if(!b->on || b->r<=0) continue;
+        dx=(x-b->x*w)/(b->r*u);dy=(y-b->y*h)/(b->r*u);d=dx*dx+dy*dy;
         if(b->on && (b->shape==1 ? SDL_max(SDL_fabsf(dx),SDL_fabsf(dy))<=1.12f : d<=1.25f) && d<dmin) {best=i;dmin=d;}
     }
     if(best<0) return 0;
@@ -517,6 +553,7 @@ static void glyph(Out *o, const float *pts, int count, float x, float y, float w
 #define BODY_HELD 0xFFFFFFu
 #define MARK 0xFFFFFFu
 
+static unsigned mobile_rgb(unsigned c) { return ((c&255u)<<16)|(c&0xff00u)|((c>>16)&255u); }
 static int mobile_shapes(const MobileProfile *p,int w,int h,TouchVert *out,int max,int *bodies,float alpha[2]) {
     Out o={out,0,max}; int i,j; float u=(float)SDL_min(w,h);
     int pressed=0;
@@ -524,7 +561,7 @@ static int mobile_shapes(const MobileProfile *p,int w,int h,TouchVert *out,int m
     alpha[0]=p->alpha*0.42f; alpha[1]=p->alpha;
     for(i=0;i<MOBILE_BUTTONS;i++) {
         const MobileButton *b=&p->b[i]; float x=b->x*w,y=b->y*h,r=b->r*u;
-        unsigned c=(pressed&b->bit)?0xffffff:b->rgb;
+        unsigned c=(pressed&b->bit)?0xffffff:mobile_rgb(b->rgb);
         if(!b->on) continue;
         if(b->shape==1) rect(&o,x-r,y-r,x+r,y+r,c);
         else if(b->shape==0) disc(&o,x,y,r,c);
@@ -532,7 +569,7 @@ static int mobile_shapes(const MobileProfile *p,int w,int h,TouchVert *out,int m
     *bodies=o.n;
     for(i=0;i<MOBILE_BUTTONS;i++) {
         const MobileButton *b=&p->b[i]; float x=b->x*w,y=b->y*h,r=b->r*u,s=r*0.43f,t=SDL_max(1.0f,r*0.10f);
-        unsigned c=b->rgb,white=0xffffff;
+        unsigned c=mobile_rgb(b->rgb),white=0xffffff;
         float box[4]={x-r,y-r,x+r,y+r};
         if(!b->on) continue;
         if(b->shape==1) outline(&o,box,t,c); else ring(&o,x,y,r,t,c);
@@ -549,13 +586,26 @@ static int mobile_shapes(const MobileProfile *p,int w,int h,TouchVert *out,int m
         case 5: /* boost */ tri(&o,x-s,y-s,x,y,x-s,y+s,white);tri(&o,x,y-s,x+s,y,x,y+s,white);break;
         case 6: /* brake */ rect(&o,x-s,y-s,x+s,y+s,white);break;
         case 7: /* pause */ rect(&o,x-s,y-s,x-s*.3f,y+s,white);rect(&o,x+s*.3f,y-s,x+s,y+s,white);break;
+        case 8: /* mine / bomb */ disc(&o,x,y+s*.12f,s*.65f,white);line(&o,x+s*.3f,y-s*.45f,x+s*.8f,y-s*.85f,t,white);break;
+        case 9: /* shield */ line(&o,x-s,y-s*.65f,x+s,y-s*.65f,t,white);line(&o,x-s,y-s*.65f,x-s*.7f,y+s*.35f,t,white);line(&o,x+s,y-s*.65f,x+s*.7f,y+s*.35f,t,white);line(&o,x-s*.7f,y+s*.35f,x,y+s,t,white);line(&o,x+s*.7f,y+s*.35f,x,y+s,t,white);break;
+        case 10: case 11: {float sign=b->icon==10?-1:1; ring(&o,x,y,s*.7f,t,white);tri(&o,x+sign*s,y-s*.45f,x+sign*s*.15f,y-s,x+sign*s*.15f,y+s*.1f,white);break;}
+        case 12: /* kick / ball */ disc(&o,x+s*.35f,y-s*.25f,s*.4f,white);line(&o,x-s,y+s*.55f,x+s*.55f,y+s*.55f,t*2,white);line(&o,x-s,y+s*.55f,x-s*.5f,y-s*.5f,t*2,white);break;
+        case 13: /* attract */ line(&o,x-s,y-s,x-s,y+s*.2f,t*2,white);line(&o,x+s,y-s,x+s,y+s*.2f,t*2,white);line(&o,x-s,y+s*.2f,x+s,y+s*.2f,t*2,white);break;
+        case 14: /* acceleration pedal */ outline(&o,(float[4]){x-s*.5f,y-s,x+s*.5f,y+s},t,white);for(j=0;j<3;j++)line(&o,x-s*.3f,y-s*.6f+j*s*.6f,x+s*.3f,y-s*.6f+j*s*.6f,t,white);break;
+        case 15: /* mallet */ rect(&o,x-s,y-s,x+s,y-s*.15f,white);line(&o,x,y-s*.15f,x,y+s,t*2,white);break;
+        case 16: /* powder trail */ for(j=0;j<4;j++)disc(&o,x-s+j*s*.6f,y+s*.5f-j*s*.35f,s*.17f,white);break;
+        case 17: /* shockwave */ ring(&o,x,y,s,t,white);ring(&o,x,y,s*.45f,t,white);break;
         default: /* mapped PS button */ 
             if(b->bit==PAD_CIRCLE) ring(&o,x,y,s,t,white);
             else if(b->bit==PAD_SQUARE) outline(&o,(float[4]){x-s,y-s,x+s,y+s},t,white);
             else if(b->bit==PAD_TRIANGLE) {line(&o,x,y-s,x+s,y+s,t,white);line(&o,x+s,y+s,x-s,y+s,t,white);line(&o,x-s,y+s,x,y-s,t,white);}
             else if(b->bit==PAD_CROSS) {line(&o,x-s,y-s,x+s,y+s,t,white);line(&o,x-s,y+s,x+s,y-s,t,white);}
             else if(b->bit==PAD_START) {rect(&o,x-s,y-s,x-s*.3f,y+s,white);rect(&o,x+s*.3f,y-s,x+s,y+s,white);}
-            else {line(&o,x-s,y-s*.3f,x+s,y-s*.3f,t,white);line(&o,x-s,y+s*.3f,x+s,y+s*.3f,t,white);}
+            else if(b->bit==PAD_L1||b->bit==PAD_L2||b->bit==PAD_R1||b->bit==PAD_R2) {
+                int left=b->bit==PAD_L1||b->bit==PAD_L2,one=b->bit==PAD_L1||b->bit==PAD_R1;
+                glyph(&o,left?GlyphL:GlyphR,left?(int)SDL_arraysize(GlyphL):(int)SDL_arraysize(GlyphR),x-s,y-s*.7f,s*.7f,s*1.4f,t*.7f,white);
+                glyph(&o,one?Glyph1:Glyph2,one?(int)SDL_arraysize(Glyph1):(int)SDL_arraysize(Glyph2),x+s*.2f,y-s*.7f,s*.7f,s*1.4f,t*.7f,white);
+            } else {line(&o,x-s,y-s*.3f,x+s,y-s*.3f,t,white);line(&o,x-s,y+s*.3f,x+s,y+s*.3f,t,white);}
         }
     }
     return o.n;
