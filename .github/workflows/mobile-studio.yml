@@ -1,0 +1,25 @@
+name: Bash Mobile Studio Android
+on:
+  push:
+    branches: [mobile-studio]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: build/port/android/debug.keystore
+          key: bash-mobile-studio-debug-v1
+      - name: Build Android
+        run: bash tools/da sh port/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bash-mobile-studio-01
+          path: build/port/android/crashbash.apk
+          if-no-files-found: error
+          retention-days: 7

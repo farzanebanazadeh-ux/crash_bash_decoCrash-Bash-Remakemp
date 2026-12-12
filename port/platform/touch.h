@@ -9,6 +9,9 @@
 
 /* A finger down, moving or up, or any other event, as host_poll gets them. */
 void touch_event(const SDL_Event *e);
+void touch_set_mode(int mode);
+void touch_set_menu(int on);
+int touch_claims(float x,float y);
 /* Another way of playing was used (a key or a controller's button): the buttons go. */
 void touch_other_input(void);
 /* pad 1's buttons that fingers hold (PAD_ bits). */

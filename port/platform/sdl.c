@@ -731,6 +731,7 @@ void host_mouse_for_menus(int on) {
     static int without, hidden;
 
     MouseMenus = on;
+    touch_set_menu(on);
     without = MouseMenus ? 0 : without + (without < CURSOR_HIDE_STEPS);
     if (MouseMenus && hidden) {
         SDL_ShowCursor();
@@ -887,6 +888,13 @@ int host_poll(void) {
         case SDL_EVENT_FINGER_CANCELED:
             if (e.type == SDL_EVENT_FINGER_DOWN) {
                 P1Device = PROMPT_DEVICE_TOUCH;
+                if (MouseMenus && !Pretending && !touch_claims(e.tfinger.x,e.tfinger.y)) {
+                    int ww,wh;
+                    if (Window && SDL_GetWindowSize(Window,&ww,&wh)) {
+                        mouse_at(e.tfinger.x*ww,e.tfinger.y*wh);
+                        if (Mouse.on) { Mouse.left++; break; }
+                    }
+                }
             }
             touch_event(&e);
             break;

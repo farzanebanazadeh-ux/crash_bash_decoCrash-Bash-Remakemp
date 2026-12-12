@@ -9,6 +9,77 @@
 #include "settings.h"
 #include "touch.h"
 
+/* Mobile Studio: personal, local-only touch profiles. One row per control.
+ * Java's editor writes the file atomically. Game logic still sees ordinary pad bits. */
+#include <stdio.h>
+#include <string.h>
+#define MOBILE_PROFILES 33
+#define MOBILE_BUTTONS 11
+typedef struct { float x,y,r; unsigned rgb; int shape,bit,icon,on; } MobileButton;
+typedef struct { MobileButton b[MOBILE_BUTTONS]; int valid; float alpha; } MobileProfile;
+static MobileProfile Mobile[MOBILE_PROFILES];
+static int MobileMode=-1, MobileMenu;
+static Uint64 MobileRead;
+void touch_set_mode(int mode) { MobileMode=mode; }
+void touch_set_menu(int on) { MobileMenu=on; }
+static void mobile_read(void) {
+#ifdef SDL_PLATFORM_ANDROID
+    char path[1024], line[256];
+    const char *dir;
+    FILE *f;
+    Uint64 now=SDL_GetTicks();
+    if (MobileRead && now-MobileRead<500) return;
+    MobileRead=now;
+    dir=SDL_GetAndroidInternalStoragePath();
+    if (!dir) return;
+    SDL_snprintf(path,sizeof(path),"%s/mobile-controls.txt",dir);
+    f=fopen(path,"r");
+    if (!f) { memset(Mobile,0,sizeof(Mobile)); return; }
+    memset(Mobile,0,sizeof(Mobile));
+    while (fgets(line,sizeof(line),f)) {
+        int p,i,shape,bit,icon,on;
+        float x,y,r,alpha;
+        unsigned rgb;
+        if (sscanf(line,"p %d %f",&p,&alpha)==2 && p>=0 && p<MOBILE_PROFILES && alpha>=0.15f && alpha<=1) {
+            Mobile[p].valid=1; Mobile[p].alpha=alpha;
+        } else if (sscanf(line,"b %d %d %f %f %f %x %d %d %d %d",&p,&i,&x,&y,&r,&rgb,&shape,&bit,&icon,&on)==10 &&
+                   p>=0 && p<MOBILE_PROFILES && i>=0 && i<MOBILE_BUTTONS &&
+                   x>=0 && x<=1 && y>=0 && y<=1 && r>=0.025f && r<=0.20f &&
+                   shape>=0 && shape<=2 && icon>=0 && icon<=7 && bit>=0 && bit<=0xffff) {
+            Mobile[p].b[i]=(MobileButton){x,y,r,rgb&0xffffff,shape,bit,icon,on!=0};
+        }
+    }
+    fclose(f);
+#endif
+}
+static const MobileProfile *mobile_profile(int w,int h) {
+    mobile_read();
+    /* Keep stock menu controls and portrait controls as a safe fallback. */
+    if (MobileMenu || settings()->launcher || w<h) return NULL;
+    if (MobileMode>=0 && MobileMode<32 && Mobile[MobileMode+1].valid) return &Mobile[MobileMode+1];
+    return Mobile[0].valid ? &Mobile[0] : NULL;
+}
+static int mobile_hit(const MobileProfile *p,int w,int h,float x,float y) {
+    int i, best=-1;
+    float dmin=2, u=(float)SDL_min(w,h);
+    for(i=0;i<MOBILE_BUTTONS;i++) {
+        const MobileButton *b=&p->b[i];
+        float dx=(x-b->x*w)/(b->r*u),dy=(y-b->y*h)/(b->r*u),d=dx*dx+dy*dy;
+        if(b->on && (b->shape==1 ? SDL_max(SDL_fabsf(dx),SDL_fabsf(dy))<=1.12f : d<=1.25f) && d<dmin) {best=i;dmin=d;}
+    }
+    if(best<0) return 0;
+    if(best==0) {
+        const MobileButton *b=&p->b[0];
+        float dx=x-b->x*w,dy=y-b->y*h,d=sqrtf(dx*dx+dy*dy);
+        int bits=0;
+        if(d<0.15f*b->r*u) return 0;
+        if(dx/d>0.38f) bits|=PAD_RIGHT; else if(dx/d<-0.38f) bits|=PAD_LEFT;
+        if(dy/d>0.38f) bits|=PAD_DOWN; else if(dy/d<-0.38f) bits|=PAD_UP;
+        return bits;
+    }
+    return p->b[best].bit;
+}
+
 #define MAX_FINGERS 10
 /* Fainter after this long untouched, over FADE_MS */
 #define IDLE_MS 4000
@@ -262,12 +333,21 @@ static int pressed_at(const Layout *l, float x, float y) {
     return 0;
 }
 
+int touch_claims(float nx,float ny) {
+    SDL_Window *win=host_window();
+    int w,h;
+    Layout l;
+    if(!win || !SDL_GetWindowSizeInPixels(win,&w,&h) || w<=0 || h<=0) return 0;
+    layout(w,h,&l);
+    return pressed_at(&l,nx*w,ny*h)!=0;
+}
 static int held(const Layout *l, int w, int h) {
     int b = 0, i;
+    const MobileProfile *p=mobile_profile(w,h);
 
     for (i = 0; i < MAX_FINGERS; i++) {
         if (Fingers[i].down) {
-            b |= pressed_at(l, Fingers[i].x * w, Fingers[i].y * h);
+            b |= p ? mobile_hit(p,w,h,Fingers[i].x*w,Fingers[i].y*h) : pressed_at(l, Fingers[i].x * w, Fingers[i].y * h);
         }
     }
     return b;
@@ -437,6 +517,50 @@ static void glyph(Out *o, const float *pts, int count, float x, float y, float w
 #define BODY_HELD 0xFFFFFFu
 #define MARK 0xFFFFFFu
 
+static int mobile_shapes(const MobileProfile *p,int w,int h,TouchVert *out,int max,int *bodies,float alpha[2]) {
+    Out o={out,0,max}; int i,j; float u=(float)SDL_min(w,h);
+    int pressed=0;
+    for(j=0;j<MAX_FINGERS;j++) if(Fingers[j].down) pressed|=mobile_hit(p,w,h,Fingers[j].x*w,Fingers[j].y*h);
+    alpha[0]=p->alpha*0.42f; alpha[1]=p->alpha;
+    for(i=0;i<MOBILE_BUTTONS;i++) {
+        const MobileButton *b=&p->b[i]; float x=b->x*w,y=b->y*h,r=b->r*u;
+        unsigned c=(pressed&b->bit)?0xffffff:b->rgb;
+        if(!b->on) continue;
+        if(b->shape==1) rect(&o,x-r,y-r,x+r,y+r,c);
+        else if(b->shape==0) disc(&o,x,y,r,c);
+    }
+    *bodies=o.n;
+    for(i=0;i<MOBILE_BUTTONS;i++) {
+        const MobileButton *b=&p->b[i]; float x=b->x*w,y=b->y*h,r=b->r*u,s=r*0.43f,t=SDL_max(1.0f,r*0.10f);
+        unsigned c=b->rgb,white=0xffffff;
+        float box[4]={x-r,y-r,x+r,y+r};
+        if(!b->on) continue;
+        if(b->shape==1) outline(&o,box,t,c); else ring(&o,x,y,r,t,c);
+        if(i==0) {
+            for(j=0;j<4;j++) {float a=j*1.5707963f,dx=cosf(a),dy=sinf(a);
+                tri(&o,x+dx*r*.72f,y+dy*r*.72f,x+dx*r*.35f-dy*s*.45f,y+dy*r*.35f+dx*s*.45f,x+dx*r*.35f+dy*s*.45f,y+dy*r*.35f-dx*s*.45f,white);}
+            continue;
+        }
+        switch(b->icon) {
+        case 1: /* jump */ line(&o,x,y+s,x,y-s,t,white);line(&o,x-s,y,x,y-s,t,white);line(&o,x+s,y,x,y-s,t,white);break;
+        case 2: /* punch */ rect(&o,x-s,y-s*.45f,x+s,y+s*.5f,white);for(j=0;j<4;j++)line(&o,x-s+j*s*.6f,y-s*.8f,x-s+j*s*.6f,y, t,white);break;
+        case 3: /* aim / fire */ ring(&o,x,y,s*.7f,t,white);line(&o,x-s,y,x+s,y,t*.65f,white);line(&o,x,y-s,x,y+s,t*.65f,white);break;
+        case 4: /* pick up / throw */ outline(&o,(float[4]){x-s,y-s,x+s,y+s},t,white);line(&o,x-s,y+s,x+s,y-s,t,white);break;
+        case 5: /* boost */ tri(&o,x-s,y-s,x,y,x-s,y+s,white);tri(&o,x,y-s,x+s,y,x,y+s,white);break;
+        case 6: /* brake */ rect(&o,x-s,y-s,x+s,y+s,white);break;
+        case 7: /* pause */ rect(&o,x-s,y-s,x-s*.3f,y+s,white);rect(&o,x+s*.3f,y-s,x+s,y+s,white);break;
+        default: /* mapped PS button */ 
+            if(b->bit==PAD_CIRCLE) ring(&o,x,y,s,t,white);
+            else if(b->bit==PAD_SQUARE) outline(&o,(float[4]){x-s,y-s,x+s,y+s},t,white);
+            else if(b->bit==PAD_TRIANGLE) {line(&o,x,y-s,x+s,y+s,t,white);line(&o,x+s,y+s,x-s,y+s,t,white);line(&o,x-s,y+s,x,y-s,t,white);}
+            else if(b->bit==PAD_CROSS) {line(&o,x-s,y-s,x+s,y+s,t,white);line(&o,x-s,y+s,x+s,y-s,t,white);}
+            else if(b->bit==PAD_START) {rect(&o,x-s,y-s,x-s*.3f,y+s,white);rect(&o,x+s*.3f,y-s,x+s,y+s,white);}
+            else {line(&o,x-s,y-s*.3f,x+s,y-s*.3f,t,white);line(&o,x-s,y+s*.3f,x+s,y+s*.3f,t,white);}
+        }
+    }
+    return o.n;
+}
+
 int touch_shapes(int w, int h, TouchVert *out, int max, int *bodies, float alpha[2]) {
     Out o;
     Layout l;
@@ -448,6 +572,7 @@ int touch_shapes(int w, int h, TouchVert *out, int max, int *bodies, float alpha
     if (!shown() || w <= 0 || h <= 0) {
         return 0;
     }
+    { const MobileProfile *p=mobile_profile(w,h); if(p) return mobile_shapes(p,w,h,out,max,bodies,alpha); }
     layout(w, h, &l);
     b = held(&l, w, h);
     /* fainter once nothing's touched them for a while */

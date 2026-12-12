@@ -260,7 +260,9 @@ void game_log_state(void) {
            platform_online_players());
 }
 
+void touch_set_mode(int mode);
 void shell_update(void) {
+    touch_set_mode(GameMode);
     GAME->cheats = settings()->cheat_menu ? GAME->cheats | 0x80010000 : 0x80000000;
     log_level();
     test_run_update();
