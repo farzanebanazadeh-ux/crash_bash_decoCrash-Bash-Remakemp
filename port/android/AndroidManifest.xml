@@ -2,7 +2,7 @@
 <!-- The port's Android app (docs/PORT.md, Android): SDL's activity, as CrashBashActivity, running the game's libmain.so. build.sh gives
      it its version and SDK levels. Made from SDL's own sample (android-project in SDL's source). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.jakerrw.crashbash"
+    package="io.github.farzanebanazadeh.crashbash.remake"
     android:installLocation="auto">
 
     <!-- It draws with Vulkan, through SDL's GPU API -->
@@ -18,7 +18,7 @@
     <!-- online play (platform/net.c) -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <application android:label="Crash Bash"
+    <application android:label="Bash Remake Test"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:appCategory="game"
@@ -31,8 +31,8 @@
         <!-- Android's back button goes to the game, as its Triangle, rather than closing it -->
         <meta-data android:name="SDL_ENV.SDL_ANDROID_TRAP_BACK_BUTTON" android:value="1" />
 
-        <activity android:name=".CrashBashActivity"
-            android:label="Crash Bash"
+        <activity android:name="io.github.jakerrw.crashbash.CrashBashActivity"
+            android:label="Bash Remake Test"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
             android:screenOrientation="fullUser"
