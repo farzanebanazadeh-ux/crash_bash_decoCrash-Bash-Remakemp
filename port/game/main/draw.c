@@ -801,6 +801,42 @@ void draw_mesh_tri_plain(s32 layer, const DrawFace *f, const ViewPoint q[3], s32
     gfx_face_tri(key, v, NULL, blend_of(f), wind, hidden);
 }
 
+/* The six points are the three original corners and the curved edge
+ * midpoints AB, BC, CA. UVs and colours stay attached to the original
+ * material; filtering and face-list selection retain their original meaning. */
+void draw_remake_face(s32 layer, const DrawFace *f, const ViewPoint q[6], s32 face, s32 wind, s32 plain) {
+    static const int child[4][3]={{0,3,5},{3,1,4},{5,4,2},{3,4,5}};
+    GfxVert v[6], a[3];
+    const GfxTex *t=plain ? NULL : tex_of(f->image,f->palette);
+    s32 key=key_of(layer);
+    int i,j,shift;
+    if (key < 0 || face_left_out(face) || (!plain && t==NULL)) return;
+    BackPixels=NULL;
+    if (behind_camera(q)) return;
+    for (i=0;i<3;i++) mesh_vert(&v[i],&q[i],f->colour[i],plain?0:f->uv[i]);
+    for (i=0;i<3;i++) {
+        int k=(i+1)%3;
+        GfxVert *m=&v[i+3];
+        m->x=q[i+3].x; m->y=q[i+3].y; m->w=q[i+3].w;
+        m->u=(v[i].u+v[k].u)*0.5f; m->v=(v[i].v+v[k].v)*0.5f;
+        m->rgba=0xff000000u;
+        for (shift=0;shift<24;shift+=8)
+            m->rgba|=((((v[i].rgba>>shift)&255u)+((v[k].rgba>>shift)&255u))/2u)<<shift;
+    }
+    if (!plain && gfx_smooth()) note_tile_edges(f,q,3);
+    for (i=0;i<4;i++) {
+        s32 w=wind,h=0;
+        float area;
+        for (j=0;j<3;j++) a[j]=v[child[i][j]];
+        area=(a[1].x-a[0].x)*(a[2].y-a[0].y)-(a[2].x-a[0].x)*(a[1].y-a[0].y);
+        if (w) h=w>0 ? area<=0 : area>0;
+        face_sides(&w,&h);
+        if (h && !gfx_stepping()) continue;
+        gfx_mark(OwnerId != 0 ? PART_ID(OwnerId,OwnerPart) : 0,face*4+i);
+        gfx_face_tri(key,a,t,blend_of(f),w,h);
+    }
+}
+
 void draw_mesh_quad(s32 layer, const DrawFace *f, const ViewPoint q[4]) {
     s32 key = key_of(layer);
     const GfxTex *t;

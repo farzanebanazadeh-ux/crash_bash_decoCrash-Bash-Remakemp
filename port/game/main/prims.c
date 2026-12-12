@@ -5,6 +5,8 @@
 #include "bash/engine.h"
 #include "bash/extraheroes.h"
 #include "bash/menumouse.h"
+#include <math.h>
+#include <string.h>
 
 /* PC: a main menu picture's USA number as the data has it (platform/paldata.c) */
 int pal_mainmenu_picture(int usa);
@@ -900,6 +902,97 @@ void *model_prims_begin(void *arg0, s32 arg1) {
     return prim;
 }
 
+/* Remake experiment: one curved subdivision of Crash's original animated
+ * foot meshes. The game still owns its original animation and collision data.
+ * Weld normals by exact model-space position to keep texture seams watertight.
+ * Temporary arrays are rebuilt for each mesh; never modify the source vertices. */
+#define REMAKE_WELD_CAP 8192
+#define REMAKE_VERT_CAP 4096
+typedef struct {
+    s16 x, y, z;
+    unsigned count;
+    float n[3];
+} RemakeWeld;
+static RemakeWeld RemakeNormals[REMAKE_WELD_CAP];
+
+static RemakeWeld *remake_weld(const SVECTOR *v) {
+    u32 k = (((u32)(u16)v->vx * 73856093u) ^
+             ((u32)(u16)v->vy * 19349663u) ^
+             ((u32)(u16)v->vz * 83492791u)) & (REMAKE_WELD_CAP - 1);
+    while (RemakeNormals[k].count &&
+           (RemakeNormals[k].x != v->vx || RemakeNormals[k].y != v->vy || RemakeNormals[k].z != v->vz))
+        k = (k + 1) & (REMAKE_WELD_CAP - 1);
+    return &RemakeNormals[k];
+}
+static int remake_normals(const SVECTOR *v, const u8 *runs) {
+    const u8 *r = runs;
+    const SVECTOR *p = v;
+    int count = 0, i, j, k;
+    if (RenderState.dbase != &HeroModelBank[DB_CharsCrateCrash] &&
+        RenderState.dbase != &HeroModelBank[DB_CharsCrate2Crash])
+        return 0;
+    for (; r[1] != 0xff; r += 2) {
+        count += r[1] + 2;
+        if (count > REMAKE_VERT_CAP) return 0;
+    }
+    if (count < 3) return 0;
+    memset(RemakeNormals, 0, sizeof(RemakeNormals));
+    for (r = runs; r[1] != 0xff; r += 2) {
+        for (i = 0; i < r[1]; i++) {
+            const SVECTOR *a = p + i, *b = a + 1, *c = a + 2;
+            float ax = b->vx - a->vx, ay = b->vy - a->vy, az = b->vz - a->vz;
+            float bx = c->vx - a->vx, by = c->vy - a->vy, bz = c->vz - a->vz;
+            float n[3] = {ay*bz-az*by, az*bx-ax*bz, ax*by-ay*bx};
+            float len = sqrtf(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+            if (!(len > 0.001f)) continue;
+            if (c->pad & 1) len = -len;
+            for (j = 0; j < 3; j++) {
+                const SVECTOR *q = a+j;
+                RemakeWeld *w = remake_weld(q);
+                w->x=q->vx; w->y=q->vy; w->z=q->vz;
+                w->count++;
+                for (k=0;k<3;k++) w->n[k] += n[k]/len;
+            }
+        }
+        p += r[1]+2;
+    }
+    /* Preserve sharp corners where opposing face normals disagree. */
+    for (i=0;i<REMAKE_WELD_CAP;i++) {
+        RemakeWeld *w=&RemakeNormals[i];
+        if (w->count) {
+            float len=sqrtf(w->n[0]*w->n[0]+w->n[1]*w->n[1]+w->n[2]*w->n[2]);
+            float scale=len > 0.50f*w->count ? 1.0f/len : 0.0f;
+            for (k=0;k<3;k++) w->n[k]*=scale;
+        }
+    }
+    return 1;
+}
+static void remake_midpoint(const SVECTOR *a, const SVECTOR *b, ViewPoint *q) {
+    const RemakeWeld *wa=remake_weld(a), *wb=remake_weld(b);
+    float av[3]={a->vx,a->vy,a->vz}, bv[3]={b->vx,b->vy,b->vz};
+    float e[3], delta[3], da=0, db=0, len=0, dl=0, scale=1, m[3];
+    SVECTOR s={0};
+    int i;
+    for (i=0;i<3;i++) {
+        e[i]=bv[i]-av[i]; da+=e[i]*wa->n[i]; db+=e[i]*wb->n[i]; len+=e[i]*e[i];
+    }
+    for (i=0;i<3;i++) {
+        delta[i]=0.125f*(db*wb->n[i]-da*wa->n[i]); dl+=delta[i]*delta[i];
+    }
+    if (dl > 0.0144f*len && dl > 0) scale=sqrtf(0.0144f*len/dl);
+    for (i=0;i<3;i++) m[i]=fmaxf(-32768.0f,fminf(32767.0f,0.5f*(av[i]+bv[i])+scale*delta[i]));
+    s.vx=(s16)lroundf(m[0]); s.vy=(s16)lroundf(m[1]); s.vz=(s16)lroundf(m[2]);
+    project_point(&s,q);
+}
+static void remake_draw_face(s32 layer,const DrawFace *f,const ViewPoint p[3],const SVECTOR *v,s32 face,s32 wind,s32 plain) {
+    ViewPoint q[6];
+    memcpy(q,p,3*sizeof(*q));
+    remake_midpoint(v,v+1,&q[3]);
+    remake_midpoint(v+1,v+2,&q[4]);
+    remake_midpoint(v+2,v,&q[5]);
+    draw_remake_face(layer,f,q,face,wind,plain);
+}
+
 /* Draws the triangle strips of a model: `runs` holds {mode, count} byte
  * pairs ended by count 0xFF, `v` the vertices (vz's high half carries
  * flags: 0x10000 flips the winding test, 0x20000 skips it). Mode bit 0
@@ -917,6 +1010,7 @@ void draw_verts(DrawFace *poly, SVECTOR *v, u8 *runs) {
     s32 hidden;
     ViewPoint p[3];
 
+    int remake = remake_normals(v, runs);
     gs = &RenderState;
     draw_owner_part(runs);
     for (;;) {
@@ -950,7 +1044,8 @@ void draw_verts(DrawFace *poly, SVECTOR *v, u8 *runs) {
                             wind = (flags & 0x10000) ? -1 : 1;
                             hidden = (flags & 0x10000) ? opz > 0 : opz <= 0;
                         }
-                        draw_mesh_tri_plain(gs->layer + otz, poly, p, (s32)(poly - first), wind, hidden);
+                        if (remake) remake_draw_face(gs->layer + otz, poly, p, v-3, (s32)(poly-first), wind, 1);
+                        else draw_mesh_tri_plain(gs->layer + otz, poly, p, (s32)(poly - first), wind, hidden);
                     }
                 }
                 poly++;
@@ -972,7 +1067,8 @@ void draw_verts(DrawFace *poly, SVECTOR *v, u8 *runs) {
                         wind = (flags & 0x10000) ? -1 : 1;
                         hidden = (flags & 0x10000) ? opz > 0 : opz <= 0;
                     }
-                    draw_mesh_tri(gs->layer + otz, poly, p, (s32)(poly - first), wind, hidden);
+                    if (remake) remake_draw_face(gs->layer + otz, poly, p, v-3, (s32)(poly-first), wind, 0);
+                        else draw_mesh_tri(gs->layer + otz, poly, p, (s32)(poly - first), wind, hidden);
                 }
                 poly++;
             }
