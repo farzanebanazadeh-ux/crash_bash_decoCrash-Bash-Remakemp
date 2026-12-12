@@ -1557,6 +1557,35 @@ static void put_vert(GpuVert *o, const GfxVert *v, const GfxPos *from, float ste
     o->rgba = v->rgba;
 }
 
+/* Experimental remake lighting: reconstruct a view-space face normal from
+ * homogeneous projected vertices. Only opaque, depth-tested 3D mesh faces
+ * participate; leave sprites, HUD, touch controls and transparent effects alone.
+ * This supplements the original baked colours, not a world-space shadow map. */
+static void remake_light_face(GpuVert *v) {
+    float aspect = ((float)ScreenW + 2.0f * ViewExtra) / (float)ScreenH;
+    float ax = (v[1].x - v[0].x) * aspect, ay = v[1].y - v[0].y, az = v[1].w - v[0].w;
+    float bx = (v[2].x - v[0].x) * aspect, by = v[2].y - v[0].y, bz = v[2].w - v[0].w;
+    float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    float len = sqrtf(nx * nx + ny * ny + nz * nz);
+    float lit, gain;
+    int i, shift;
+
+    if (!(len > 0.00001f) || !isfinite(len)) return;
+    /* Orient the normal towards the camera; projected depth grows away. */
+    if (nz > 0.0f) len = -len;
+    lit = (-0.45f * nx + 0.70f * ny - 0.55f * nz) / len;
+    lit = fmaxf(0.0f, fminf(1.0f, lit));
+    gain = 0.82f + 0.38f * lit;
+    for (i = 0; i < 3; i++) {
+        uint32_t rgba = v[i].rgba, out = rgba & 0xff000000u;
+        for (shift = 0; shift < 24; shift += 8) {
+            unsigned c = (unsigned)fminf(255.0f, ((rgba >> shift) & 255u) * gain + 0.5f);
+            out |= (uint32_t)c << shift;
+        }
+        v[i].rgba = out;
+    }
+}
+
 /* One run of triangles with the same state, in draw order. */
 typedef struct {
     int first, count;
@@ -1750,6 +1779,8 @@ static void draw_shown(float step) {
             put_vert(&gv[used++], &t->v[0], t->moving ? &t->from[0] : NULL, step, t->tex, depth);
             put_vert(&gv[used++], &t->v[1], t->moving ? &t->from[1] : NULL, step, t->tex, depth);
             put_vert(&gv[used++], &t->v[2], t->moving ? &t->from[2] : NULL, step, t->tex, depth);
+            if (t->mesh && t->wind != 0 && depth > 0 && depth < GFX_DEPTH_LAYERS && textured && !t->tex->sharp)
+                remake_light_face(&gv[used - 3]);
             r->count += 3;
         }
     }
