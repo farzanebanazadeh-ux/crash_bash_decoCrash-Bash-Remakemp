@@ -38,4 +38,7 @@ RUN curl -fsSL --retry 5 --retry-all-errors "https://github.com/libsdl-org/SDL/r
          && cmake --build /tmp/sdl-$abi && cmake --install /tmp/sdl-$abi && rm -rf /tmp/sdl-$abi || exit 1; \
        done
 ENV SDL3_SOURCE=/opt/SDL3-${SDL3_VERSION}
+# The runner mounts /work and uses its non-root UID via tools/da.
+# SDK manager may install private executable files; allow non-root build users to read/execute the toolchain.
+RUN chmod -R a+rX /opt/android-sdk /opt/sdl3-android /opt/SDL3-${SDL3_VERSION}
 WORKDIR /work
